@@ -1,0 +1,22 @@
+{
+  "name": "@ntcom/ntcomdesk-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets an AI agent watch and operate remote computers through NtcomDesk, under human supervision.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": { "ntcomdesk-mcp": "dist/main.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/mcp.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
