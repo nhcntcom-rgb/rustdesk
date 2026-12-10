@@ -10,6 +10,9 @@ on:
         type: string
         default: "ntcom-nightly"
 
+permissions:
+  contents: write
+
 env:
   SCITER_RUST_VERSION: "1.75"
   RUST_VERSION: "1.75"
@@ -20,9 +23,6 @@ env:
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   VERSION: "1.5.5"
   TAG_NAME: "${{ inputs.upload-tag }}"
-
-permissions:
-  contents: write
   UPLOAD_ARTIFACT: "true"
   SIGN_BASE_URL: "-2"   # '-2' => bỏ qua bước ký số (không cần secret)
 
