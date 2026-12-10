@@ -27,7 +27,14 @@ const METADATA_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_ALGORITHM: &str = "ed25519";
 
+// NTCOM: only the NTCOM key is trusted, so NtcomDesk never installs a stock RustDesk build.
 const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
+    key_id: crate::brand::UPDATE_KEY_ID,
+    algorithm: SIGNATURE_ALGORITHM,
+    public_key: crate::brand::UPDATE_PUBLIC_KEY,
+}];
+#[allow(dead_code)]
+const STOCK_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
     key_id: "2026-ed25519-main",
     algorithm: SIGNATURE_ALGORITHM,
     public_key: [

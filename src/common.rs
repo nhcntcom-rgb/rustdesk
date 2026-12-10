@@ -1067,7 +1067,7 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
-    if is_custom_client() {
+    if crate::brand::is_custom_update_client() {
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -1106,8 +1106,13 @@ pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String>
     };
     let segments = segments.collect::<Vec<_>>();
     let release_id = match segments.as_slice() {
-        ["rustdesk", "rustdesk", "releases", "tag", release_id] => *release_id,
-        ["rustdesk", "rustdesk", "releases", "tag", release_id, ""] => *release_id,
+        [owner, repo, "releases", "tag", release_id]
+        | [owner, repo, "releases", "tag", release_id, ""]
+            if *owner == crate::brand::UPDATE_REPO_OWNER
+                && *repo == crate::brand::UPDATE_REPO_NAME =>
+        {
+            *release_id
+        }
         _ => bail!(
             "Update URL is not a RustDesk release tag URL: {}",
             update_url
@@ -1161,7 +1166,20 @@ fn clear_software_update_url() {
 
 fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;
-    let response_url = resp.url;
+    apply_latest_release_url(resp.url)
+}
+
+// NTCOM: GitHub "latest release" API answer -> release tag URL of the NTCOM fork.
+fn process_ntcom_latest_release_response(bytes: Bytes) -> ResultType<()> {
+    #[derive(serde_derive::Deserialize)]
+    struct LatestRelease {
+        tag_name: String,
+    }
+    let release: LatestRelease = serde_json::from_slice(&bytes)?;
+    apply_latest_release_url(crate::brand::release_tag_url(&release.tag_name))
+}
+
+fn apply_latest_release_url(response_url: String) -> ResultType<()> {
     let release_id = release_id_from_update_url(&response_url)?;
     let latest_release_version = display_version_from_release_id(&release_id)?;
 
@@ -1183,9 +1201,36 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 }
 
 // No need to check `danger_accept_invalid_cert` for now.
+// NTCOM: ask GitHub for the latest release of the NTCOM fork.
+async fn do_check_ntcom_software_update() -> hbb_common::ResultType<()> {
+    let url = crate::brand::latest_release_api_url();
+    let proxy_conf = Config::get_socks();
+    let tls_type = get_cached_tls_type(get_url_for_tls(&url, &proxy_conf)).unwrap_or(TlsType::Rustls);
+    let client = create_http_client_async(tls_type, false);
+    let response = client
+        .get(&url)
+        .header("User-Agent", crate::brand::APP_NAME)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await?;
+    let status = response.status();
+    if !status.is_success() {
+        clear_software_update_url();
+        bail!("NtcomDesk update check failed with HTTP status: {status}");
+    }
+    let bytes = response.bytes().await?;
+    process_ntcom_latest_release_response(bytes).map_err(|err| {
+        clear_software_update_url();
+        err
+    })
+}
+
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if crate::brand::is_ntcom_update_channel() {
+        return do_check_ntcom_software_update().await;
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -3129,7 +3174,7 @@ mod tests {
 
     #[test]
     fn parses_stable_rustdesk_release_url() {
-        let update_url = "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6";
+        let update_url = "https://github.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6";
 
         assert_eq!(release_id_from_update_url(update_url).unwrap(), "v1.4.6");
         assert_eq!(display_version_from_release_id("v1.4.6").unwrap(), "1.4.6");
@@ -3142,19 +3187,19 @@ mod tests {
     #[test]
     fn rejects_untrusted_release_urls_and_unstable_versions() {
         for update_url in [
-            "http://github.com/rustdesk/rustdesk/releases/tag/v1.4.6",
+            "http://github.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6",
             "https://github.com:8443/rustdesk/rustdesk/releases/tag/v1.4.6",
             "https://github.com:443/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://user@github.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://example.com/rustdesk/rustdesk/releases/tag/v1.4.6",
+            "https://user@github.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6",
+            "https://example.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6",
             "https://github.com/other/rustdesk/releases/tag/v1.4.6",
             "https://github.com/rustdesk/other/releases/tag/v1.4.6",
-            "https://github.com/rustdesk/rustdesk/releases/download/v1.4.6/rustdesk.exe",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6?x=1",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6#asset",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6/extra",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1%2F4%2F6",
-            "https://github.com/rustdesk/rustdesk/releases/tag/%2e%2e",
+            "https://github.com/nhcntcom-rgb/rustdesk/releases/download/v1.4.6/rustdesk.exe",
+            "https://github.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6?x=1",
+            "https://github.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6#asset",
+            "https://github.com/nhcntcom-rgb/rustdesk/releases/tag/v1.4.6/extra",
+            "https://github.com/nhcntcom-rgb/rustdesk/releases/tag/v1%2F4%2F6",
+            "https://github.com/nhcntcom-rgb/rustdesk/releases/tag/%2e%2e",
         ] {
             assert!(release_id_from_update_url(update_url).is_err());
         }

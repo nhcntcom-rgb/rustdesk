@@ -18,8 +18,11 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
-  VERSION: "1.5.0"
+  VERSION: "1.5.5"
   TAG_NAME: "${{ inputs.upload-tag }}"
+
+permissions:
+  contents: write
   UPLOAD_ARTIFACT: "true"
   SIGN_BASE_URL: "-2"   # '-2' => bỏ qua bước ký số (không cần secret)
 
@@ -197,3 +200,33 @@ jobs:
         with:
           name: NtcomDesk-msi-windows-x86_64
           path: ./SignOutput/NtcomDesk-*.msi
+
+      # ---- NTCOM auto-update: signed metadata + GitHub release ----
+      # Only for release tags v<VERSION> (e.g. v1.5.5). Test tags such as ntcom-sync-test skip this.
+      # Needs repo secret NTCOM_UPDATE_ED25519_SEED (base64, 32 bytes).
+      - name: Sign update metadata and publish release
+        if: ${{ startsWith(inputs.upload-tag, 'v') }}
+        shell: bash
+        env:
+          RUSTDESK_UPDATE_ED25519_SEED: ${{ secrets.NTCOM_UPDATE_ED25519_SEED }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$TAG_NAME" = "v${VERSION}" || { echo "upload-tag must be v${VERSION}"; exit 1; }
+          test -n "$RUSTDESK_UPDATE_ED25519_SEED" || { echo "missing secret NTCOM_UPDATE_ED25519_SEED"; exit 1; }
+          pip3 install cryptography
+          sed -i 's/^KEY_ID = .*/KEY_ID = "ntcom-2026-ed25519"/' res/update/generate_update_metadata.py
+          args=(--artifact windows x86_64 exe "./SignOutput/NtcomDesk-${VERSION}-x86_64.exe")
+          if [ -f "./SignOutput/NtcomDesk-${VERSION}-x86_64.msi" ]; then
+            args+=(--artifact windows x86_64 msi "./SignOutput/NtcomDesk-${VERSION}-x86_64.msi")
+          fi
+          python res/update/generate_update_metadata.py sign "${args[@]}" \
+            --version "$VERSION" --release-id "$TAG_NAME" \
+            --package-id rustdesk \
+            --release-base-url https://github.com/${{ github.repository }}/releases/download \
+            --published-at "$(git log -1 --format=%cI)" \
+            --metadata-out ./SignOutput/rustdesk-update.json \
+            --signature-out ./SignOutput/rustdesk-update.json.sig
+          gh release view "$TAG_NAME" >/dev/null 2>&1 || \
+            gh release create "$TAG_NAME" --target "${{ github.sha }}" --title "NtcomDesk $VERSION" --notes "NtcomDesk $VERSION"
+          gh release upload "$TAG_NAME" ./SignOutput/* --clobber
