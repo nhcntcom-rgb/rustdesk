@@ -3,6 +3,11 @@ name: Check NtcomDesk update signing key
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - src/brand.rs
+      - res/update/ntcom_check_key.py
+      - .github/workflows/ntcom-check-update-key.yml
 
 permissions:
   contents: read
