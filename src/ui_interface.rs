@@ -187,7 +187,14 @@ pub fn get_option<T: AsRef<str>>(key: T) -> String {
 }
 
 #[inline]
+// NTCOM: `--automation` needs decoded RGBA frames for screenshots, never GPU textures.
+// Process-local, so the user's texture-render setting is left untouched.
+pub static FORCE_RGBA_RENDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn use_texture_render() -> bool {
+    if FORCE_RGBA_RENDER.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     #[cfg(target_os = "android")]
     return false;
     #[cfg(target_os = "ios")]

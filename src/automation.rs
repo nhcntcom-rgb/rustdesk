@@ -17,8 +17,6 @@ use hbb_common::{
 use serde_json::{json, Value};
 #[cfg(all(feature = "vram", feature = "flutter"))]
 use std::ffi::c_void;
-#[cfg(feature = "flutter")]
-use std::sync::atomic::Ordering;
 use std::{
     collections::HashMap,
     io::{BufRead, Write},
@@ -189,8 +187,6 @@ fn connect(peer: &str, password: &str, view_only: bool) -> Result<(Session<Autom
         reconnect_count: Arc::new(AtomicUsize::new(0)),
         ..Default::default()
     };
-    #[cfg(feature = "flutter")]
-    session.use_texture_render.store(false, Ordering::Relaxed);
     session.lc.write().unwrap().initialize(
         peer.to_owned(),
         ConnType::DEFAULT_CONN,
@@ -391,6 +387,7 @@ fn handle(sessions: &mut HashMap<String, Entry>, next: &mut usize, cmd: &str, p:
 
 /// Entry point for `NtcomDesk --automation`.
 pub fn run() {
+    crate::ui_interface::FORCE_RGBA_RENDER.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut sessions: HashMap<String, Entry> = HashMap::new();
     let mut next = 0usize;
     let stdout = std::io::stdout();
