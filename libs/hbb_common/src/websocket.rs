@@ -786,11 +786,15 @@ mod tests {
         Config::set_option("custom-rendezvous-server".to_string(), "".to_string());
         let fallback = Config::get_rendezvous_server();
         let (fallback_host, _) = split_host_port(&fallback).unwrap();
-        assert_eq!(
-            check_ws(&fallback),
+        // NTCOM: the built-in server is a bare IP (103.241.43.58), which keeps plain ws on port+2.
+        let expected = if fallback_host.parse::<std::net::IpAddr>().is_ok() {
+            format!("ws://{}:21118", fallback_host)
+        } else {
             format!("wss://{}/ws/id", fallback_host)
-        );
+        };
+        let got = check_ws(&fallback);
         Config::set_options(options);
+        assert_eq!(got, expected);
     }
     // A server-to-client frame is unmasked, so it can be put on the wire by hand: the header alone,
     // which is all it takes to ask tungstenite for the allocation, or with its payload. `head` is
