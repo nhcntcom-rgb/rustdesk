@@ -1,0 +1,25 @@
+# NTCOM: verify that secret NTCOM_UPDATE_ED25519_SEED matches the public key in src/brand.rs.
+name: Check NtcomDesk update signing key
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - src/brand.rs
+      - res/update/ntcom_check_key.py
+      - .github/workflows/ntcom-check-update-key.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Compare secret with src/brand.rs
+        env:
+          SEED: ${{ secrets.NTCOM_UPDATE_ED25519_SEED }}
+        run: |
+          pip3 install --quiet cryptography
+          python3 res/update/ntcom_check_key.py src/brand.rs
