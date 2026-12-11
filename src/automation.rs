@@ -1,9 +1,10 @@
 // NTCOM: `NtcomDesk --automation`, a headless client driven by JSON lines on stdin/stdout.
 // Protocol: apps/ntcomdesk-mcp/PROTOCOL.md. Used by the ntcomdesk-mcp server.
 // v1 core: hello, connect, disconnect, list_sessions, screenshot, mouse, key, text,
-// clipboard_get, set_control. Other commands answer NOT_IMPLEMENTED for now.
+// set_control. Other commands answer NOT_IMPLEMENTED for now.
 
 use crate::{
+    client::QualityStatus,
     common::input::*,
     ui_session_interface::{io_loop, InvokeUiSession, Session},
 };
@@ -14,12 +15,15 @@ use hbb_common::{
     rendezvous_proto::ConnType,
 };
 use serde_json::{json, Value};
+#[cfg(all(feature = "vram", feature = "flutter"))]
+use std::ffi::c_void;
+#[cfg(feature = "flutter")]
+use std::sync::atomic::Ordering;
 use std::{
     collections::HashMap,
-    ffi::c_void,
     io::{BufRead, Write},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::AtomicUsize,
         Arc, Mutex, RwLock,
     },
     time::{Duration, Instant},
@@ -42,7 +46,6 @@ struct State {
     connected: bool,
     error: Option<String>,
     displays: Vec<Value>,
-    clipboard: String,
     frame: Frame,
 }
 
@@ -129,9 +132,6 @@ impl InvokeUiSession for AutomationHandler {
             self.set_error(format!("{title}: {text}"));
         }
     }
-    fn clipboard(&self, content: String) {
-        self.state.lock().unwrap().clipboard = content;
-    }
     fn cancel_msgbox(&self, _tag: &str) {}
     fn switch_back(&self, _id: &str) {}
     fn portable_service_running(&self, _running: bool) {}
@@ -143,9 +143,11 @@ impl InvokeUiSession for AutomationHandler {
         std::ptr::null()
     }
     fn next_rgba(&self, _display: usize) {}
+    #[cfg(all(feature = "vram", feature = "flutter"))]
     fn on_texture(&self, _display: usize, _texture: *mut c_void) {}
     fn set_multiple_windows_session(&self, _sessions: Vec<WindowsSession>) {}
     fn set_current_display(&self, _disp_idx: i32) {}
+    #[cfg(feature = "flutter")]
     fn is_multi_ui_session(&self) -> bool {
         false
     }
@@ -187,6 +189,7 @@ fn connect(peer: &str, password: &str, view_only: bool) -> Result<(Session<Autom
         reconnect_count: Arc::new(AtomicUsize::new(0)),
         ..Default::default()
     };
+    #[cfg(feature = "flutter")]
     session.use_texture_render.store(false, Ordering::Relaxed);
     session.lc.write().unwrap().initialize(
         peer.to_owned(),
@@ -378,7 +381,6 @@ fn handle(sessions: &mut HashMap<String, Entry>, next: &mut usize, cmd: &str, p:
             e.session.input_string(p["text"].as_str().unwrap_or(""));
             Ok(json!({}))
         }
-        "clipboard_get" => Ok(json!({"text": e.session.ui_handler.state.lock().unwrap().clipboard})),
         "set_control" => {
             e.agent_control = p["agent"].as_bool().unwrap_or(true);
             Ok(json!({}))
