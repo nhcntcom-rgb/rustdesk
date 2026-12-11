@@ -472,6 +472,10 @@ pub fn core_main() -> Option<CoreMainAction> {
                 }
             }
             return None;
+        } else if args[0] == "--automation" {
+            // NTCOM: headless client for ntcomdesk-mcp (JSON lines on stdin/stdout).
+            crate::automation::run();
+            return None;
         } else if args[0] == "--get-id" {
             println!("{}", crate::ipc::get_id());
             return None;
